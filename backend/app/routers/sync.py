@@ -9,7 +9,7 @@ from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.user import User
 from app.models.sync_log import SyncLog
-from app.services.sync_service import run_sync, SyncError
+from app.services.sync_service import run_sync, run_push, SyncError
 
 router = APIRouter(prefix="/api/sync", tags=["sync"])
 
@@ -30,6 +30,16 @@ async def trigger_sync(current_user: User = Depends(get_current_user)):
         raise HTTPException(status_code=500, detail=f"Sync failed: {exc}")
 
 
+@router.post("/push")
+async def trigger_push(current_user: User = Depends(get_current_user)):
+    """Upsert local data into the remote database (never deletes on remote)."""
+    _ensure_sync_allowed(current_user)
+    try:
+        return await run_push(current_user.id)
+    except SyncError as exc:
+        raise HTTPException(status_code=500, detail=f"Push failed: {exc}")
+
+
 @router.get("/history")
 async def sync_history(
     current_user: User = Depends(get_current_user),
@@ -42,6 +52,7 @@ async def sync_history(
         {
             "id": log.id,
             "status": log.status,
+            "direction": log.direction,
             "summary": json.loads(log.summary) if log.summary else None,
             "error_message": log.error_message,
             "started_at": log.started_at,
