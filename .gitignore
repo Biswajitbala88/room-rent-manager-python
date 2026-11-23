@@ -56,3 +56,4 @@ backend/uploads/
 # Logs
 *.log
 backend/*.log
+backend/sync_backups/

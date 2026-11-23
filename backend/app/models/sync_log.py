@@ -7,6 +7,7 @@ class SyncLog(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     status = Column(String(20), nullable=False, default="running")  # running, success, failed
+    direction = Column(String(10), nullable=False, default="pull", server_default="pull")  # pull, push
     # Deliberately not a FK: sync_logs must survive a "TRUNCATE ... CASCADE" on users
     # (the sync itself truncates/reloads users), so this stays a plain informational id.
     triggered_by = Column(Integer, nullable=True)
