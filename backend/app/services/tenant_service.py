@@ -115,8 +115,6 @@ class TenantService:
             if not is_available:
                 raise HTTPException(status_code=400, detail="Room is already occupied by an active tenant")
 
-        old_wifi_charge = TenantService._wifi_charge(tenant)
-
         update_data = tenant_data.model_dump(exclude_unset=True)
         for key, value in update_data.items():
             setattr(tenant, key, value)
@@ -143,8 +141,9 @@ class TenantService:
 
         await db.commit()
 
-        if TenantService._wifi_charge(tenant) != old_wifi_charge:
-            await TenantService._sync_wifi_to_unpaid_invoices(db, tenant)
+        # Run on every save, not only when Wi-Fi changes, so unpaid invoices that drifted
+        # (e.g. Wi-Fi was turned off before this sync existed) get corrected too.
+        await TenantService._sync_wifi_to_unpaid_invoices(db, tenant)
 
         await db.refresh(tenant)
         return tenant
@@ -169,9 +168,13 @@ class TenantService:
         wifi_charge = TenantService._wifi_charge(tenant)
         rooms = set()
         for inv in invoices:
+            if inv.wifi_charge == wifi_charge:
+                continue
             inv.wifi_charge = wifi_charge
             if inv.room_no:
                 rooms.add(inv.room_no)
+        if not rooms:
+            return
         await db.commit()
 
         for room_no in rooms:
