@@ -1,5 +1,6 @@
 import os
 import shutil
+from decimal import Decimal
 from typing import List, Optional
 from fastapi import UploadFile, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,7 +9,9 @@ from sqlalchemy import or_, and_
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.models.transaction import Transaction
+from app.models.invoice import Invoice
 from app.schemas.tenant import TenantCreate, TenantUpdate
+from app.services.invoice_service import InvoiceService
 
 from app.models.room import Room
 
@@ -112,6 +115,8 @@ class TenantService:
             if not is_available:
                 raise HTTPException(status_code=400, detail="Room is already occupied by an active tenant")
 
+        old_wifi_charge = TenantService._wifi_charge(tenant)
+
         update_data = tenant_data.model_dump(exclude_unset=True)
         for key, value in update_data.items():
             setattr(tenant, key, value)
@@ -137,8 +142,40 @@ class TenantService:
                 room.status = "vacant"
 
         await db.commit()
+
+        if TenantService._wifi_charge(tenant) != old_wifi_charge:
+            await TenantService._sync_wifi_to_unpaid_invoices(db, tenant)
+
         await db.refresh(tenant)
         return tenant
+
+    @staticmethod
+    def _wifi_charge(tenant: Tenant) -> Decimal:
+        return Decimal(str(tenant.wifi_rate or 0)) if tenant.has_wifi else Decimal("0.00")
+
+    @staticmethod
+    async def _sync_wifi_to_unpaid_invoices(db: AsyncSession, tenant: Tenant) -> None:
+        """Apply the tenant's current Wi-Fi charge to their unpaid invoices.
+
+        Paid invoices are left untouched so settled bills never change. Totals and
+        paid/unpaid status are then recomputed by rechaining each affected room."""
+        result = await db.execute(
+            select(Invoice).where(Invoice.tenant_id == tenant.id, Invoice.status != "paid")
+        )
+        invoices = result.scalars().all()
+        if not invoices:
+            return
+
+        wifi_charge = TenantService._wifi_charge(tenant)
+        rooms = set()
+        for inv in invoices:
+            inv.wifi_charge = wifi_charge
+            if inv.room_no:
+                rooms.add(inv.room_no)
+        await db.commit()
+
+        for room_no in rooms:
+            await InvoiceService._rechain_room_invoices(db, tenant.parent_id, room_no)
 
     @staticmethod
     async def upload_aadhaar(db: AsyncSession, tenant_id: int, files: List[UploadFile], current_user: User) -> Tenant:
