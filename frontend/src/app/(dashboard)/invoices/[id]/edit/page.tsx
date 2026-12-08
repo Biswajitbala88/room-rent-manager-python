@@ -30,6 +30,8 @@ export default function EditInvoicePage() {
     electricity_units: '',
     water_charge: '',
     received_amount: '',
+    adjustment_label: '',
+    adjustment_amount: '',
     is_closer: false,
     is_excluded: false
   });
@@ -56,6 +58,8 @@ export default function EditInvoicePage() {
           electricity_units: invoiceObj.electricity_units !== null && invoiceObj.electricity_units !== undefined ? invoiceObj.electricity_units.toString() : '',
           water_charge: invoiceObj.water_charge !== null && invoiceObj.water_charge !== undefined ? invoiceObj.water_charge.toString() : '',
           received_amount: invoiceObj.received_amount !== null && invoiceObj.received_amount !== undefined ? invoiceObj.received_amount.toString() : '',
+          adjustment_label: invoiceObj.adjustment_label || '',
+          adjustment_amount: invoiceObj.adjustment_amount ? invoiceObj.adjustment_amount.toString() : '',
           is_closer: invoiceObj.is_closer || false,
           is_excluded: invoiceObj.is_excluded
         });
@@ -154,7 +158,11 @@ export default function EditInvoicePage() {
   const previewAdvanceApplied = selectedTenant && formData.is_closer && (selectedTenant.is_advanced || selectedTenant.advance_amount > 0)
     ? (selectedTenant.advance_amount > 0 ? selectedTenant.advance_amount : selectedTenant.rent_amount)
     : 0;
-  const payableTotal = selectedTenant ? previewRent + previewElectricity + previewWater - previewAdvanceApplied : 0;
+  const previewWifi = invoice ? parseFloat(invoice.wifi_charge || 0) : 0;
+  const previewAdjustment = parseFloat(formData.adjustment_amount) || 0;
+  const payableTotal = selectedTenant
+    ? previewRent + previewElectricity + previewWater + previewWifi + previewAdjustment - previewAdvanceApplied
+    : 0;
 
   // Default Received Amount to the Payable Total (full payment) only when it isn't
   // already holding a real recorded payment (see receivedTouched above)
@@ -223,7 +231,9 @@ export default function EditInvoicePage() {
         current_reading: currReading,
         electricity_units: parseFloat(formData.electricity_units) || 0,
         water_charge: parseFloat(formData.water_charge) || 0,
-        received_amount: parseFloat(formData.received_amount) || 0
+        received_amount: parseFloat(formData.received_amount) || 0,
+        adjustment_label: formData.adjustment_label.trim() || null,
+        adjustment_amount: previewAdjustment
       });
       toast.success('Invoice updated successfully');
       router.push('/invoices');
@@ -283,6 +293,31 @@ export default function EditInvoicePage() {
               <input type="number" step="0.01" name="received_amount" min="0" value={formData.received_amount} onChange={handleChange} className="mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500" />
             </div>
           </div>
+
+          <div className="pt-4 border-t border-gray-100 dark:border-gray-700">
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Amount Adjustment <span className="font-normal text-gray-400">(optional)</span></label>
+            <div className="mt-1 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                type="text"
+                name="adjustment_label"
+                maxLength={100}
+                placeholder="Label, e.g. Repair charge or Discount"
+                value={formData.adjustment_label}
+                onChange={handleChange}
+                className="sm:col-span-2 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500"
+              />
+              <input
+                type="number"
+                step="0.01"
+                name="adjustment_amount"
+                placeholder="Amount (₹)"
+                value={formData.adjustment_amount}
+                onChange={handleChange}
+                className="block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500"
+              />
+            </div>
+            <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">Positive amount adds to the bill; use a negative amount (e.g. -200) for a discount. Shown as its own line on the invoice PDF.</p>
+          </div>
           
           <div className="space-y-4 pt-4 border-t border-gray-100 dark:border-gray-700">
             <div className="flex items-center">
@@ -315,6 +350,15 @@ export default function EditInvoicePage() {
                   </>
                 )}
 
+                {previewAdjustment !== 0 && (
+                  <>
+                    <span>{formData.adjustment_label.trim() || 'Adjustment'}:</span>
+                    <span className={`text-right font-medium ${previewAdjustment < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-800 dark:text-gray-200'}`}>
+                      {previewAdjustment < 0 ? '-' : ''}₹{Math.abs(previewAdjustment).toFixed(2)}
+                    </span>
+                  </>
+                )}
+
                 {previewAdvanceApplied > 0 && (
                   <>
                     <span className="text-red-500 font-semibold">Advance Adjusted:</span>
@@ -326,7 +370,7 @@ export default function EditInvoicePage() {
 
                 <span className="text-sm font-bold text-gray-800 dark:text-gray-150">Payable Total:</span>
                 <span className="text-right text-sm font-bold text-blue-600 dark:text-blue-400">
-                  ₹{(previewRent + previewElectricity + previewWater + (invoice ? parseFloat(invoice.wifi_charge || 0) : 0) - previewAdvanceApplied).toFixed(2)}
+                  ₹{payableTotal.toFixed(2)}
                 </span>
 
                 {invoice && invoice.wallet_adjustment > 0 && (
@@ -340,7 +384,7 @@ export default function EditInvoicePage() {
                   <>
                     <span className="text-gray-850 dark:text-gray-200 font-bold">Outstanding Due:</span>
                     <span className="text-right text-sm font-black text-red-655 dark:text-red-400">
-                      ₹{Math.max(0, (previewRent + previewElectricity + previewWater + parseFloat(invoice.wifi_charge || 0) - previewAdvanceApplied - parseFloat(invoice.wallet_adjustment || 0) - (parseFloat(formData.received_amount) || 0))).toFixed(2)}
+                      ₹{Math.max(0, payableTotal - parseFloat(invoice.wallet_adjustment || 0) - (parseFloat(formData.received_amount) || 0)).toFixed(2)}
                     </span>
                   </>
                 )}

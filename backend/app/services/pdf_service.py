@@ -195,6 +195,15 @@ class PDFService:
         if (tenant is not None and getattr(tenant, "has_wifi", False)) or wifi_charge > 0:
             rows.append([Paragraph("Wi-Fi Charge", cell_style), money(wifi_charge)])
 
+        adjustment = _dec(getattr(invoice, "adjustment_amount", 0))
+        if adjustment != 0:
+            adjustment_label = getattr(invoice, "adjustment_label", None) or "Adjustment"
+            adjustment_text = money(abs(adjustment))
+            rows.append([
+                Paragraph(escape(adjustment_label), cell_style),
+                adjustment_text if adjustment > 0 else f"-{adjustment_text}",
+            ])
+
         advance = _dec(getattr(invoice, "advance_applied", 0))
         if advance > 0:
             rows.append(

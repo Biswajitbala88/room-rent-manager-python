@@ -15,6 +15,8 @@ class InvoiceBase(BaseModel):
     advance_applied: float = 0.0
     wifi_charge: float = 0.0
     wallet_adjustment: float = 0.0
+    adjustment_label: str | None = None
+    adjustment_amount: float = 0.0
 
 class InvoiceCreate(InvoiceBase):
     pass

@@ -24,6 +24,10 @@ class Invoice(Base):
     advance_applied = Column(Numeric(10, 2), default=0, nullable=False)
     wifi_charge = Column(Numeric(10, 2), default=0.0, nullable=False)
     wallet_adjustment = Column(Numeric(10, 2), default=0.0, nullable=False)
+    # Free-form extra line on the bill (e.g. "Repair charge" or "Discount").
+    # Positive adds to the total, negative reduces it.
+    adjustment_label = Column(String(100), nullable=True)
+    adjustment_amount = Column(Numeric(10, 2), default=0, server_default="0", nullable=False)
     status = Column(String(20), default="unpaid", nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
