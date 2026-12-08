@@ -82,11 +82,24 @@ class InvoiceService:
             units = max(0, inv.current_reading - prev_reading)
             inv.electricity_units = units
             inv.electricity_charge = Decimal(units) * Decimal(str(settings.ELECTRIC_RATE))
-            inv.total_amount = inv.rent_amount + inv.electricity_charge + inv.water_charge + inv.wifi_charge - inv.advance_applied
+            inv.total_amount = (
+                inv.rent_amount + inv.electricity_charge + inv.water_charge + inv.wifi_charge
+                + Decimal(str(inv.adjustment_amount or 0)) - inv.advance_applied
+            )
             inv.status = "paid" if inv.total_amount <= (inv.received_amount + Decimal(str(inv.wallet_adjustment or 0.0))) else "unpaid"
             prev_reading = inv.current_reading
 
         await db.commit()
+
+    @staticmethod
+    def _clean_adjustment(invoice_data) -> tuple[Optional[str], Decimal]:
+        """Normalise the optional adjustment line: a zero amount clears the label,
+        and a non-zero amount without a label gets a generic one."""
+        amount = Decimal(str(invoice_data.adjustment_amount or 0)).quantize(Decimal("0.01"))
+        if amount == 0:
+            return None, Decimal("0.00")
+        label = (invoice_data.adjustment_label or "").strip()[:100] or "Adjustment"
+        return label, amount
 
     @staticmethod
     async def create_invoice(db: AsyncSession, invoice_data: InvoiceCreate, current_user: User) -> Invoice:
@@ -118,6 +131,8 @@ class InvoiceService:
         if tenant.has_wifi:
             wifi_charge = Decimal(str(tenant.wifi_rate))
 
+        adjustment_label, adjustment_amount = InvoiceService._clean_adjustment(invoice_data)
+
         # previous_reading/electricity_units/electricity_charge/total_amount/status are placeholders here;
         # _rechain_room_invoices below derives them from the chained meter readings and is authoritative.
         new_invoice = Invoice(
@@ -131,8 +146,10 @@ class InvoiceService:
             electricity_charge=Decimal("0.00"),
             water_charge=water_charge,
             wifi_charge=wifi_charge,
+            adjustment_label=adjustment_label,
+            adjustment_amount=adjustment_amount,
             rent_amount=rent_amount,
-            total_amount=rent_amount + water_charge + wifi_charge - advance_applied,
+            total_amount=rent_amount + water_charge + wifi_charge + adjustment_amount - advance_applied,
             received_amount=received_amount,
             is_excluded=invoice_data.is_excluded,
             is_closer=invoice_data.is_closer,
@@ -231,6 +248,10 @@ class InvoiceService:
         invoice.is_excluded = invoice_data.is_excluded
         invoice.received_amount = Decimal(str(invoice_data.received_amount))
         invoice.water_charge = Decimal(str(invoice_data.water_charge))
+        # Only touch the adjustment when the client sent it, so callers that don't know
+        # about it (older clients, API scripts) don't silently wipe it.
+        if {"adjustment_label", "adjustment_amount"} & invoice_data.model_fields_set:
+            invoice.adjustment_label, invoice.adjustment_amount = InvoiceService._clean_adjustment(invoice_data)
 
         # Re-derive wifi_charge from the tenant, the same way rent_amount is above.
         # (This used to be guarded by `invoice.tenant_id != tenant.id`, which could
