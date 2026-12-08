@@ -32,6 +32,7 @@ export default function EditInvoicePage() {
     received_amount: '',
     adjustment_label: '',
     adjustment_amount: '',
+    adjustment_type: 'add' as 'add' | 'deduct',
     is_closer: false,
     is_excluded: false
   });
@@ -59,7 +60,9 @@ export default function EditInvoicePage() {
           water_charge: invoiceObj.water_charge !== null && invoiceObj.water_charge !== undefined ? invoiceObj.water_charge.toString() : '',
           received_amount: invoiceObj.received_amount !== null && invoiceObj.received_amount !== undefined ? invoiceObj.received_amount.toString() : '',
           adjustment_label: invoiceObj.adjustment_label || '',
-          adjustment_amount: invoiceObj.adjustment_amount ? invoiceObj.adjustment_amount.toString() : '',
+          // Stored signed; shown as a positive amount plus an Add/Deduct choice.
+          adjustment_amount: invoiceObj.adjustment_amount ? Math.abs(invoiceObj.adjustment_amount).toString() : '',
+          adjustment_type: invoiceObj.adjustment_amount < 0 ? 'deduct' : 'add',
           is_closer: invoiceObj.is_closer || false,
           is_excluded: invoiceObj.is_excluded
         });
@@ -159,7 +162,8 @@ export default function EditInvoicePage() {
     ? (selectedTenant.advance_amount > 0 ? selectedTenant.advance_amount : selectedTenant.rent_amount)
     : 0;
   const previewWifi = invoice ? parseFloat(invoice.wifi_charge || 0) : 0;
-  const previewAdjustment = parseFloat(formData.adjustment_amount) || 0;
+  const adjustmentMagnitude = Math.abs(parseFloat(formData.adjustment_amount) || 0);
+  const previewAdjustment = formData.adjustment_type === 'deduct' ? -adjustmentMagnitude : adjustmentMagnitude;
   const payableTotal = selectedTenant
     ? previewRent + previewElectricity + previewWater + previewWifi + previewAdjustment - previewAdvanceApplied
     : 0;
@@ -233,7 +237,8 @@ export default function EditInvoicePage() {
         water_charge: parseFloat(formData.water_charge) || 0,
         received_amount: parseFloat(formData.received_amount) || 0,
         adjustment_label: formData.adjustment_label.trim() || null,
-        adjustment_amount: previewAdjustment
+        adjustment_amount: previewAdjustment,
+        adjustment_type: undefined
       });
       toast.success('Invoice updated successfully');
       router.push('/invoices');
@@ -306,17 +311,41 @@ export default function EditInvoicePage() {
                 onChange={handleChange}
                 className="sm:col-span-2 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500"
               />
-              <input
-                type="number"
-                step="0.01"
-                name="adjustment_amount"
-                placeholder="Amount (₹)"
-                value={formData.adjustment_amount}
-                onChange={handleChange}
-                className="block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500"
-              />
+              <div className="flex rounded-lg shadow-sm">
+                <div className="inline-flex shrink-0 rounded-l-lg border border-r-0 border-gray-300 dark:border-gray-600 overflow-hidden" role="group" aria-label="Add or deduct">
+                  {([
+                    { value: 'add', symbol: '+', title: 'Add to bill', active: 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300' },
+                    { value: 'deduct', symbol: '−', title: 'Deduct from bill', active: 'bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300' },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      title={opt.title}
+                      aria-pressed={formData.adjustment_type === opt.value}
+                      onClick={() => setFormData(prev => ({ ...prev, adjustment_type: opt.value }))}
+                      className={`w-10 text-lg font-bold transition-colors ${
+                        formData.adjustment_type === opt.value
+                          ? opt.active
+                          : 'bg-white text-gray-400 hover:bg-gray-50 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-gray-600'
+                      }`}
+                    >
+                      {opt.symbol}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  name="adjustment_amount"
+                  placeholder="Amount (₹)"
+                  value={formData.adjustment_amount}
+                  onChange={handleChange}
+                  className="block w-full min-w-0 rounded-r-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white focus:border-blue-500 focus:ring-blue-500"
+                />
+              </div>
             </div>
-            <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">Positive amount adds to the bill; use a negative amount (e.g. -200) for a discount. Shown as its own line on the invoice PDF.</p>
+            <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">Choose <b>+</b> to add to the bill (e.g. repair charge) or <b>−</b> to deduct (e.g. discount). Shown as its own line on the invoice PDF.</p>
           </div>
           
           <div className="space-y-4 pt-4 border-t border-gray-100 dark:border-gray-700">
