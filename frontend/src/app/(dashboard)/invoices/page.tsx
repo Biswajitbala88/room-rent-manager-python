@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { api, API_BASE_URL } from '@/lib/api';
 import Link from 'next/link';
-import { Plus, Download, Trash2, Edit, Layers } from 'lucide-react';
+import { Plus, Download, Trash2, Edit, Layers, Share2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 import ConfirmModal from '@/components/ConfirmModal';
@@ -63,27 +63,103 @@ export default function InvoicesPage() {
     }
   };
 
+  const [sharingId, setSharingId] = useState<number | null>(null);
+
+  // Fetches the generated PDF for an invoice. The backend names the file
+  // Invoice_<tenant>_<month>.pdf; fall back to the invoice id only if the
+  // header is missing.
+  const fetchInvoicePdf = async (id: number): Promise<{ blob: Blob; filename: string }> => {
+    const response = await api.get(`/invoices/${id}/download`, {
+      responseType: 'blob'
+    });
+    const disposition = response.headers['content-disposition'] as string | undefined;
+    const match = disposition?.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
+    const filename = match ? decodeURIComponent(match[1]) : `invoice_${id}.pdf`;
+    return { blob: new Blob([response.data], { type: 'application/pdf' }), filename };
+  };
+
+  const saveBlob = (blob: Blob, filename: string) => {
+    const windowUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = windowUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => window.URL.revokeObjectURL(windowUrl), 1000);
+  };
+
   const handleDownload = async (id: number) => {
     try {
-      const response = await api.get(`/invoices/${id}/download`, {
-        responseType: 'blob'
-      });
-      // The backend names the file Invoice_<tenant>_<month>.pdf; fall back to the
-      // invoice id only if the header is missing.
-      const disposition = response.headers['content-disposition'] as string | undefined;
-      const match = disposition?.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
-      const filename = match ? decodeURIComponent(match[1]) : `invoice_${id}.pdf`;
-
-      const windowUrl = window.URL.createObjectURL(new Blob([response.data]));
-      const a = document.createElement('a');
-      a.href = windowUrl;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      const { blob, filename } = await fetchInvoicePdf(id);
+      saveBlob(blob, filename);
       toast.success('PDF downloaded');
     } catch (error) {
       toast.error('Failed to download PDF');
+    }
+  };
+
+  const shareMessage = (invoice: any) => {
+    const month = format(new Date(`${invoice.month}-01`), 'MMMM yyyy');
+    const room = invoice.room_no || invoice.tenant?.room_no;
+    const due = invoice.total_amount - invoice.received_amount - (invoice.wallet_adjustment || 0);
+    const lines = [
+      `Rent invoice for ${month}${room ? ` (Room ${room})` : ''}`,
+      invoice.tenant?.name ? `Tenant: ${invoice.tenant.name}` : null,
+      `Total: ₹${invoice.total_amount.toFixed(2)}`,
+      due > 0 ? `Due: ₹${due.toFixed(2)}` : 'Status: Paid',
+    ];
+    return lines.filter(Boolean).join('\n');
+  };
+
+  // Opens the device's share sheet (WhatsApp, email, Drive, ...) with the PDF.
+  const shareFile = async (file: File, text: string) => {
+    try {
+      await navigator.share({ files: [file], title: file.name, text });
+    } catch (error) {
+      const name = (error as DOMException)?.name;
+      if (name === 'AbortError') return; // user closed the share sheet
+      if (name === 'NotAllowedError') {
+        // Some browsers (notably Safari) drop the click's permission while the
+        // PDF is being generated. Ask for one more tap to open the sheet.
+        toast((t) => (
+          <span className="flex items-center gap-3">
+            Invoice PDF is ready
+            <button
+              className="px-3 py-1 bg-blue-600 text-white rounded-md text-sm"
+              onClick={() => {
+                toast.dismiss(t.id);
+                shareFile(file, text);
+              }}
+            >
+              Share
+            </button>
+          </span>
+        ), { duration: 10000 });
+        return;
+      }
+      toast.error('Failed to share PDF');
+    }
+  };
+
+  const handleShare = async (invoice: any) => {
+    setSharingId(invoice.id);
+    try {
+      const { blob, filename } = await fetchInvoicePdf(invoice.id);
+      const file = new File([blob], filename, { type: 'application/pdf' });
+      const text = shareMessage(invoice);
+
+      if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+        await shareFile(file, text);
+      } else {
+        // Desktop browsers without file sharing: save it so it can be attached anywhere.
+        saveBlob(blob, filename);
+        toast.success('Sharing is not supported on this browser, so the PDF was downloaded instead');
+      }
+    } catch {
+      toast.error('Failed to generate PDF');
+    } finally {
+      setSharingId(null);
     }
   };
 
@@ -225,6 +301,14 @@ export default function InvoicesPage() {
                         title="Download Invoice PDF"
                       >
                         <Download className="h-5 w-5 inline" />
+                      </button>
+                      <button
+                        onClick={() => handleShare(invoice)}
+                        disabled={sharingId === invoice.id}
+                        className="text-blue-600 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 disabled:opacity-50 disabled:cursor-wait"
+                        title="Share Invoice PDF"
+                      >
+                        <Share2 className={`h-5 w-5 inline ${sharingId === invoice.id ? 'animate-pulse' : ''}`} />
                       </button>
                       <Link 
                         href={`/invoices/${invoice.id}/edit`} 
