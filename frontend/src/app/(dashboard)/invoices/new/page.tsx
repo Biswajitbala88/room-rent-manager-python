@@ -144,13 +144,20 @@ export default function NewInvoicePage() {
   };
 
   const selectedTenant = tenants.find(t => t.id === parseInt(formData.tenant_id));
-  const previewRent = selectedTenant?.rent_amount || 0;
+  const previewRent = Number(selectedTenant?.rent_amount) || 0;
   const previewElectricity = (parseFloat(formData.electricity_units) || 0) * 10;
   const previewWater = parseFloat(formData.water_charge) || 0;
   const previewWifi = selectedTenant?.has_wifi ? parseFloat(selectedTenant.wifi_rate) || 0 : 0;
-  const previewAdvanceApplied = selectedTenant && formData.is_closer && (selectedTenant.is_advanced || selectedTenant.advance_amount > 0)
-    ? (selectedTenant.advance_amount > 0 ? selectedTenant.advance_amount : selectedTenant.rent_amount)
+  // Mirrors InvoiceService._closing_advance on the backend: on a closing invoice the
+  // tenant's advance pays the final month's rent (capped at the rent), so only the
+  // remaining charges are billed.
+  const tenantAdvance = selectedTenant
+    ? (Number(selectedTenant.advance_amount) > 0
+        ? Number(selectedTenant.advance_amount)
+        : (selectedTenant.is_advanced ? Number(selectedTenant.rent_amount) || 0 : 0))
     : 0;
+  const previewAdvanceApplied = formData.is_closer ? Math.min(tenantAdvance, previewRent) : 0;
+  const rentFullyCovered = previewAdvanceApplied > 0 && previewAdvanceApplied >= previewRent;
   const payableTotal = selectedTenant ? previewRent + previewElectricity + previewWater + previewWifi - previewAdvanceApplied : 0;
   const outstandingDue = selectedTenant
     ? Math.max(0, payableTotal - (parseFloat(formData.wallet_adjustment) || 0) - (parseFloat(formData.received_amount) || 0))
@@ -297,6 +304,13 @@ export default function NewInvoicePage() {
               <input type="checkbox" id="is_closer" name="is_closer" checked={formData.is_closer} onChange={handleChange} className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded dark:bg-gray-700 dark:border-gray-600" />
               <label htmlFor="is_closer" className="ml-2 block text-sm font-medium text-red-650">Close Tenant Account (Closing Invoice)</label>
             </div>
+            {formData.is_closer && selectedTenant && (
+              <p className={`-mt-2 ml-6 text-xs ${tenantAdvance > 0 ? 'text-green-700 dark:text-green-400' : 'text-gray-500 dark:text-gray-400'}`}>
+                {tenantAdvance > 0
+                  ? `Advance of ₹${tenantAdvance.toFixed(2)} on file: ₹${previewAdvanceApplied.toFixed(2)} of the room rent is covered, so only the remaining charges are billed.`
+                  : 'No advance on file for this tenant: the full room rent is billed.'}
+              </p>
+            )}
             <div className="flex items-center">
               <input type="checkbox" id="is_excluded" name="is_excluded" checked={formData.is_excluded} onChange={handleChange} className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded dark:bg-gray-700 dark:border-gray-600" />
               <label htmlFor="is_excluded" className="ml-2 block text-sm text-gray-900 dark:text-gray-300">Exclude from Dashboard & Electricity Report</label>
@@ -308,7 +322,13 @@ export default function NewInvoicePage() {
               <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200">Invoice Summary Preview</h3>
               <div className="grid grid-cols-2 gap-y-1.5 text-xs text-gray-600 dark:text-gray-400">
                 <span>Room Rent:</span>
-                <span className="text-right font-medium text-gray-800 dark:text-gray-200">₹{previewRent.toFixed(2)}</span>
+                <span className="text-right font-medium text-gray-800 dark:text-gray-200">
+                  {rentFullyCovered ? (
+                    <><span className="line-through text-gray-400 mr-1">₹{previewRent.toFixed(2)}</span>₹0.00 <span className="text-green-600 dark:text-green-400">(Covered by Advance)</span></>
+                  ) : (
+                    <>₹{previewRent.toFixed(2)}</>
+                  )}
+                </span>
 
                 <span>Electricity ({parseFloat(formData.electricity_units) || 0} units @ ₹10):</span>
                 <span className="text-right font-medium text-gray-800 dark:text-gray-200">₹{previewElectricity.toFixed(2)}</span>
@@ -323,10 +343,10 @@ export default function NewInvoicePage() {
                   </>
                 )}
 
-                {previewAdvanceApplied > 0 && (
+                {previewAdvanceApplied > 0 && !rentFullyCovered && (
                   <>
-                    <span className="text-red-500 font-semibold">Advance Adjusted:</span>
-                    <span className="text-right font-semibold text-red-500">-₹{previewAdvanceApplied.toFixed(2)}</span>
+                    <span className="text-green-600 dark:text-green-400 font-semibold">Advance Adjusted (against rent):</span>
+                    <span className="text-right font-semibold text-green-600 dark:text-green-400">-₹{previewAdvanceApplied.toFixed(2)}</span>
                   </>
                 )}
 

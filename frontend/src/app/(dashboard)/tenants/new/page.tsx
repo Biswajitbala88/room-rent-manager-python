@@ -112,17 +112,12 @@ export default function NewTenantPage() {
         const selectedRoom = rooms.find(r => r.room_no === value && (currentUser?.user_type !== 'SA' || r.parent_id === parseInt(prev.parent_id)));
         if (selectedRoom) {
           updated.rent_amount = selectedRoom.rent_amount.toString();
-          if (updated.is_advanced) {
-            updated.advance_amount = selectedRoom.rent_amount.toString();
-          }
         }
       }
 
-      if (name === 'is_advanced' && checked) {
-        updated.advance_amount = prev.rent_amount;
-      }
-      if (name === 'rent_amount' && prev.is_advanced) {
-        updated.advance_amount = value;
+      // Any advance amount above zero marks the tenant as having paid an advance
+      if (name === 'advance_amount') {
+        updated.is_advanced = (parseFloat(value) || 0) > 0;
       }
       return updated;
     });
@@ -144,7 +139,8 @@ export default function NewTenantPage() {
         ...formData,
         rent_amount: parseFloat(formData.rent_amount),
         water_charge: formData.water_charge ? parseFloat(formData.water_charge) : 0,
-        advance_amount: formData.is_advanced && formData.advance_amount ? parseFloat(formData.advance_amount) : 0,
+        advance_amount: parseFloat(formData.advance_amount) || 0,
+        is_advanced: (parseFloat(formData.advance_amount) || 0) > 0,
         wifi_rate: formData.has_wifi && formData.wifi_rate ? parseFloat(formData.wifi_rate) : 0,
         start_date: formData.start_date || null,
         parent_id: currentUser?.user_type === 'SA' ? parseInt(formData.parent_id) : currentUser?.id,
@@ -274,16 +270,11 @@ export default function NewTenantPage() {
                 <input type="number" step="0.01" name="water_charge" value={formData.water_charge} onChange={handleChange} className="mt-1 block w-full md:w-1/2 rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500" />
               </div>
             )}
-            <div className="flex items-center">
-              <input type="checkbox" id="is_advanced" name="is_advanced" checked={formData.is_advanced} onChange={handleChange} className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded dark:bg-gray-700 dark:border-gray-600" />
-              <label htmlFor="is_advanced" className="ml-2 block text-sm text-gray-900 dark:text-gray-300">Advance Paid (Skips rent on closing invoice)</label>
+            <div>
+              <label htmlFor="advance_amount" className="block text-sm font-medium text-gray-700 dark:text-gray-300">Advance Amount (₹) <span className="font-normal text-gray-400">(optional)</span></label>
+              <input type="number" step="0.01" min="0" id="advance_amount" name="advance_amount" placeholder="0" value={formData.advance_amount} onChange={handleChange} className="mt-1 block w-full md:w-1/2 rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500" />
+              <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">Rent paid in advance. On the closing invoice it covers the room rent, so only the remaining charges are billed. Leave empty if no advance was paid.</p>
             </div>
-            {formData.is_advanced && (
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Advance Amount (₹)</label>
-                <input type="number" step="0.01" name="advance_amount" value={formData.advance_amount} onChange={handleChange} className="mt-1 block w-full md:w-1/2 rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500" />
-              </div>
-            )}
             <div className="flex items-center">
               <input type="checkbox" id="has_wallet" name="has_wallet" checked={formData.has_wallet} onChange={handleChange} className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded dark:bg-gray-700 dark:border-gray-600" />
               <label htmlFor="has_wallet" className="ml-2 block text-sm text-gray-900 dark:text-gray-300">Enable Digital Wallet</label>

@@ -9,6 +9,30 @@ from app.schemas.room import RoomCreate, RoomUpdate
 from app.models.tenant import Tenant
 from app.models.invoice import Invoice
 
+async def sync_room_status(db: AsyncSession, parent_id: int, room_no: str) -> None:
+    """Set a room to occupied if any active tenant still lives in it, else vacant.
+
+    Use this instead of setting "vacant" directly: closing one tenant (or
+    re-saving an already closed one) must not vacate a room that a newer
+    tenant has moved into. The caller commits."""
+    if not room_no or parent_id is None:
+        return
+    await db.flush()  # so a tenant status changed in this session is seen below
+    room = (await db.execute(
+        select(Room).where(Room.room_no == room_no, Room.parent_id == parent_id)
+    )).scalar_one_or_none()
+    if not room:
+        return
+    active = (await db.execute(
+        select(Tenant.id).where(
+            Tenant.room_no == room_no,
+            Tenant.parent_id == parent_id,
+            Tenant.status == "active",
+        ).limit(1)
+    )).scalar_one_or_none()
+    room.status = "occupied" if active else "vacant"
+
+
 class RoomService:
     @staticmethod
     def _get_owner_id(current_user: User) -> int:
