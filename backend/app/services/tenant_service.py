@@ -82,6 +82,7 @@ class TenantService:
             is_water_charge=tenant_data.is_water_charge,
             water_charge=tenant_data.water_charge,
             is_advanced=tenant_data.is_advanced,
+            advance_amount=tenant_data.advance_amount,
             has_wallet=tenant_data.has_wallet,
             has_wifi=tenant_data.has_wifi,
             wifi_rate=tenant_data.wifi_rate,

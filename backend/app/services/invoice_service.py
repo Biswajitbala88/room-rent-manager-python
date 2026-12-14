@@ -92,6 +92,24 @@ class InvoiceService:
         await db.commit()
 
     @staticmethod
+    def _closing_advance(tenant: Tenant, rent_amount) -> Decimal:
+        """How much of the tenant's advance a closing invoice uses up.
+
+        The advance pays the final month's room rent, so the closing invoice only
+        bills the remaining charges (electricity, water, Wi-Fi) plus any manual
+        adjustment. It is capped at the rent: a smaller advance covers part of the
+        rent, and a larger one never eats into the utility charges. A tenant
+        marked "advance paid" without an amount is treated as having paid one
+        month's rent."""
+        rent = Decimal(str(rent_amount or 0))
+        advance = Decimal(str(tenant.advance_amount or 0))
+        if advance <= 0:
+            if not tenant.is_advanced:
+                return Decimal("0.00")
+            advance = rent
+        return min(advance, rent).quantize(Decimal("0.01"))
+
+    @staticmethod
     def _clean_adjustment(invoice_data) -> tuple[Optional[str], Decimal]:
         """Normalise the optional adjustment line: a zero amount clears the label,
         and a non-zero amount without a label gets a generic one."""
@@ -121,11 +139,7 @@ class InvoiceService:
         received_amount = Decimal(str(invoice_data.received_amount))
 
         rent_amount = tenant.rent_amount
-        advance_applied = Decimal("0.00")
-
-        if invoice_data.is_closer:
-            if tenant.is_advanced or tenant.advance_amount > 0:
-                advance_applied = Decimal(str(tenant.advance_amount)) if tenant.advance_amount > 0 else Decimal(str(tenant.rent_amount))
+        advance_applied = InvoiceService._closing_advance(tenant, rent_amount) if invoice_data.is_closer else Decimal("0.00")
 
         wifi_charge = Decimal("0.00")
         if tenant.has_wifi:
@@ -261,10 +275,9 @@ class InvoiceService:
         # after an edit.)
         invoice.wifi_charge = Decimal(str(tenant.wifi_rate)) if tenant.has_wifi else Decimal("0.00")
 
-        advance_applied = Decimal("0.00")
-        if invoice_data.is_closer:
-            if tenant.is_advanced or tenant.advance_amount > 0:
-                advance_applied = Decimal(str(tenant.advance_amount)) if tenant.advance_amount > 0 else Decimal(str(tenant.rent_amount))
+        advance_applied = (
+            InvoiceService._closing_advance(tenant, invoice.rent_amount) if invoice_data.is_closer else Decimal("0.00")
+        )
 
         invoice.is_closer = invoice_data.is_closer
         invoice.advance_applied = advance_applied
