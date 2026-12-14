@@ -14,6 +14,7 @@ from app.schemas.tenant import TenantCreate, TenantUpdate
 from app.services.invoice_service import InvoiceService
 
 from app.models.room import Room
+from app.services.room_service import sync_room_status
 
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -120,25 +121,12 @@ class TenantService:
         for key, value in update_data.items():
             setattr(tenant, key, value)
 
-        # Handle room status changes
+        # Room status follows whether anyone active still lives there: moving or
+        # closing this tenant only vacates a room nobody else occupies, and
+        # reopening a closed tenant marks their room occupied again.
         if new_room_no != old_room_no or new_parent_id != old_parent_id:
-            # Set old room in old parent to vacant
-            old_room_res = await db.execute(select(Room).where(Room.room_no == old_room_no, Room.parent_id == old_parent_id))
-            old_room = old_room_res.scalar_one_or_none()
-            if old_room:
-                old_room.status = "vacant"
-            # Set new room in new parent to occupied
-            new_room_res = await db.execute(select(Room).where(Room.room_no == new_room_no, Room.parent_id == new_parent_id))
-            new_room = new_room_res.scalar_one_or_none()
-            if new_room:
-                new_room.status = "occupied"
-
-        # Also, if tenant status changed to closed, set room to vacant
-        if tenant_data.status == "close":
-            room_res = await db.execute(select(Room).where(Room.room_no == tenant.room_no, Room.parent_id == new_parent_id))
-            room = room_res.scalar_one_or_none()
-            if room:
-                room.status = "vacant"
+            await sync_room_status(db, old_parent_id, old_room_no)
+        await sync_room_status(db, new_parent_id, new_room_no)
 
         await db.commit()
 

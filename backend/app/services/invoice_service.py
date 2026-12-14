@@ -12,6 +12,7 @@ from app.models.user import User
 from app.models.transaction import Transaction
 from app.schemas.invoice import InvoiceCreate, InvoiceUpdate, AddPayment
 from app.config import settings
+from app.services.room_service import sync_room_status
 
 class InvoiceService:
     @staticmethod
@@ -212,8 +213,7 @@ class InvoiceService:
 
         if new_invoice.is_closer and new_invoice.status == "paid":
             tenant.status = "close"
-            if room:
-                room.status = "vacant"  # Set room to vacant
+            await sync_room_status(db, tenant.parent_id, tenant.room_no)
             await db.commit()
 
         if invoice_data.received_amount > 0:
@@ -292,8 +292,7 @@ class InvoiceService:
 
         if invoice.is_closer and invoice.status == "paid":
             tenant.status = "close"
-            if room:
-                room.status = "vacant"  # Set room to vacant
+            await sync_room_status(db, tenant.parent_id, tenant.room_no)
             await db.commit()
 
         await db.refresh(invoice)
@@ -338,12 +337,7 @@ class InvoiceService:
         if invoice.is_closer and invoice.status == "paid":
             tenant = await invoice.awaitable_attrs.tenant
             tenant.status = "close"
-            # Set room to vacant
-            from app.models.room import Room
-            room_res = await db.execute(select(Room).where(Room.room_no == tenant.room_no, Room.parent_id == tenant.parent_id))
-            room = room_res.scalar_one_or_none()
-            if room:
-                room.status = "vacant"
+            await sync_room_status(db, tenant.parent_id, tenant.room_no)
 
         payment_date = datetime.strptime(payment_data.payment_date, "%Y-%m-%d").date() if payment_data.payment_date else None
 
@@ -505,11 +499,7 @@ class InvoiceService:
         
         if invoice.is_closer and invoice.status == "paid":
             tenant_locked.status = "close"
-            from app.models.room import Room
-            room_res = await db.execute(select(Room).where(Room.room_no == tenant_locked.room_no, Room.parent_id == tenant_locked.parent_id))
-            room = room_res.scalar_one_or_none()
-            if room:
-                room.status = "vacant"
+            await sync_room_status(db, tenant_locked.parent_id, tenant_locked.room_no)
                 
         await db.commit()
         await db.refresh(invoice)
